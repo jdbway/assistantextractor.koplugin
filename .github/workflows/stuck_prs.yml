@@ -1,0 +1,38 @@
+name: Stuck PRs
+
+# SHARED: the same in every jdbway repo. Edit in jdbway/HomeLab (.github/), then run common/repo-ci/sync.sh.
+
+# Backstop for the review gate in ci.yml: no PR may wait unnoticed for a review
+# that is not coming. Comments once per PR and mentions Jon, so GitHub notifies
+# him. Agents have their own, shorter limit (common/agent/MEMORY.md).
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  stuck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Speak up about PRs that stopped moving
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          gh pr list -R "$GITHUB_REPOSITORY" --state open --limit 100 \
+            --json number,author,body,isDraft,updatedAt,labels,comments,isCrossRepository > prs.json
+          bash .github/scripts/stuck_prs.sh < prs.json > stuck.tsv
+          cat stuck.tsv
+          failed=0
+          while IFS=$'\t' read -r pr why; do
+            gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body "<!-- review-stuck-notice -->@jdbway this PR looks stuck: $why To let it merge, mark it ready and put \`Review: not needed - <reason>\` or \`Review: done - <who, what happened>\` in the PR text in place of any pending line. To keep it open, add the \`hold\` label." < /dev/null \
+              || { echo "::error::could not comment on PR $pr"; failed=1; }
+          done < stuck.tsv
+          exit $failed
