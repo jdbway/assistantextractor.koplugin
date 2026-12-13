@@ -1,0 +1,26 @@
+name: Assign to closer
+
+# SHARED: the same in every jdbway repo. Edit in jdbway/HomeLab (.github/), then run common/repo-ci/sync.sh.
+
+on:
+  issues:
+    types: [closed]
+
+permissions:
+  issues: write
+
+jobs:
+  assign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            if (context.payload.issue.assignees.length === 0) {
+              await github.rest.issues.addAssignees({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.payload.issue.number,
+                assignees: [context.payload.sender.login],
+              });
+            }
