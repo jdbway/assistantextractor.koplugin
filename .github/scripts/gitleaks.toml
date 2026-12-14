@@ -1,0 +1,10 @@
+# SHARED gitleaks config (run_checks.sh points -c here). Extends the default
+# rules; the allowlist covers identifiers, not secrets, and stays narrow.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Discord snowflake IDs are public identifiers, not secrets"
+regexTarget = "match"
+targetRules = ["discord-client-id"]
+regexes = ['''449159277932969994''']
