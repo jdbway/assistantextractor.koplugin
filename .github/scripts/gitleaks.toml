@@ -8,3 +8,11 @@ description = "Discord snowflake IDs are public identifiers, not secrets"
 regexTarget = "match"
 targetRules = ["discord-client-id"]
 regexes = ['''449159277932969994''']
+
+[[allowlists]]
+description = "Fake token fixtures in HomeLab#566 tests (only these values, only these files)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''common/agent-hooks/codex/test_codex_hook\.py''', '''docker/docker-pve3/agent-dispatch/test_limits_store\.py''']
+regexTarget = "line"
+regexes = ['''tk1234567890''', '''abcdefgh1234''']

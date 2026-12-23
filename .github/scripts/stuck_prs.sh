@@ -25,9 +25,9 @@ while IFS= read -r pr; do
       why="it is a draft nobody has touched for a day."
     fi
   elif [ "$(jq -r '.author.login // ""' <<<"$pr")" = app/dependabot ]; then
-    why="it is a version bump whose checks did not pass."
+    continue  # Jon merges version bumps when he likes
   elif reason=$(printf '%s' "$body" | bash "$gate"); then
-    why="its review line is fine but it did not merge. Look at its CI run, or re-run it."
+    continue  # ready: waiting for Jon to merge, not stuck
   else
     why=$(head -n1 <<<"$reason").
   fi

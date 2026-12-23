@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# SHARED (see ci.yml). The checks every PR runs, and fresh_merge.sh runs again
-# on top of the current default branch: the gate's own tests, then this repo's
+# SHARED (see ci.yml). The checks every PR runs: the gate's own tests, then this repo's
 # checks in .github/scripts/ci_checks.sh if it has any. Run from the repo root.
 set -uo pipefail
 rc=0
@@ -29,9 +28,8 @@ if [ -n "${GITLEAKS_RANGE:-}" ]; then
 elif git rev-parse -q --verify HEAD^2 >/dev/null 2>&1; then
   RANGE="HEAD^1..HEAD^2"
 elif git rev-parse -q --verify HEAD^1 >/dev/null 2>&1; then
-  # PR checkouts are merge commits; fresh_merge fast-forwards land here, where
-  # the range is only the last commit — safe, because the checks job already
-  # scanned every commit of that same PR head in its own run.
+  # PR checkouts are merge commits; a push to main lands here, where the range
+  # is only the last commit: the PR's own run already scanned its commits.
   RANGE="HEAD^1..HEAD"
 else
   RANGE=""   # a repo's first commit: scan everything (it is tiny)
@@ -58,7 +56,7 @@ else
 fi
 
 bash .github/scripts/test_review_gate.sh || rc=1
-bash .github/scripts/test_fresh_merge.sh || rc=1
+bash .github/scripts/test_dependency_gate.sh || rc=1
 if [ -f .github/scripts/ci_checks.sh ]; then
   bash .github/scripts/ci_checks.sh || rc=1
 else

@@ -1,0 +1,49 @@
+name: Ready to merge
+
+# SHARED: the same in every jdbway repo. Edit in jdbway/HomeLab (.github/), then run common/repo-ci/sync.sh.
+#
+# Green when a PR's review line is complete and no open issue blocks it. A PR
+# that is not a draft and has this and `checks` green is ready for Jon to merge.
+# Skipped on drafts. Separate from ci.yml so that editing the PR text re-runs
+# only this, not the checks. Closing a blocking issue does not re-run it: edit the
+# PR text or re-run the job.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  ready:
+    if: "!github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.body != null)"
+    # In the job, not the workflow: a skipped run (a title edit) must not cancel a real one.
+    concurrency:
+      group: ready-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ${{ github.event.repository.private && vars.CHECKS_RUNNER || 'ubuntu-latest' }} # as in ci.yml
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Review line and blockers
+        # Version bumps from Dependabot have no reviewer to wait for.
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Body is fetched now, not taken from the event, so a later edit counts.
+          body=$(gh pr view "$PR" -R "$REPO" --json body -q .body) || exit 1
+          rc=0
+          for gate in review_gate dependency_gate; do
+            reason=$(bash ".github/scripts/$gate.sh" <<<"$body") && continue
+            rc=1
+            echo "::error::Not ready: $(head -n1 <<<"$reason")"
+            printf '### Not ready to merge\n%s\n' "$reason" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          [ $rc = 0 ] || echo "After fixing it, edit the PR text or re-run this job."
+          exit $rc
