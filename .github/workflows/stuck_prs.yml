@@ -8,7 +8,10 @@ name: Stuck PRs
 
 on:
   schedule:
-    - cron: "17 */3 * * *"
+    # Once a day everywhere; the other times only on our own runner, because GitHub
+    # bills every run of a private repo as a full minute (HomeLab#639).
+    - cron: "17 15 * * *"
+    - cron: "17 0,3,6,9,12,18,21 * * *"
   workflow_dispatch:
 
 permissions:
@@ -17,7 +20,9 @@ permissions:
 
 jobs:
   stuck:
-    runs-on: ubuntu-latest
+    if: vars.CHECKS_RUNNER || github.event.schedule != '17 0,3,6,9,12,18,21 * * *'
+    # Only code from the default branch runs here, so the variable alone decides (as in ci.yml).
+    runs-on: ${{ vars.CHECKS_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7

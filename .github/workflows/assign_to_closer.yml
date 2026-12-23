@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   assign:
-    runs-on: ubuntu-latest
+    # Only code from the default branch runs here, so the variable alone decides (as in ci.yml).
+    runs-on: ${{ vars.CHECKS_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/github-script@v9
         with:
