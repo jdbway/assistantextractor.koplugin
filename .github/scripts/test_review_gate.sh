@@ -31,7 +31,8 @@ pr() { # number draft updated label comment body
 got=$({
   pr 1 false 07:00 '' '' 'no line'                        # stuck: nobody wrote the line
   pr 2 true  07:00 '' '' $'x\r\nReview: pending\r\n'     # stuck: reviewer never came back
-  pr 3 false 07:00 '' '' 'Review: done - a, fixed'        # stuck: passes but did not merge
+  pr 3 false 07:00 '' '' 'Review: done - a, fixed'        # ready: only waiting for Jon to merge
+  pr 10 false 07:00 '' '' 'bump' | jq -c '.author.login="app/dependabot"'  # so is a version bump
   pr 4 false 09:30 '' '' 'no line'                        # still moving
   pr 5 true  07:00 '' '' 'just a draft'                   # parked on purpose
   pr 6 false 07:00 hold '' 'no line'                      # held on purpose
@@ -39,5 +40,5 @@ got=$({
   pr 9 false 07:00 '' '' '' | jq -c '.labels=null | .comments=null'  # missing fields are not silence
   pr 7 false 07:00 '' '<!-- review-stuck-notice -->x' ''  # already told
 } | jq -s . | NOW=$(date -ud 2026-12-12T10:00:00Z +%s) bash "$(dirname "$0")/stuck_prs.sh" | cut -f1 | xargs)
-if [ "$got" = "1 2 3 8 9" ]; then echo "ok   stuck-prs"; else echo "FAIL stuck-prs (got: $got)"; fail=1; fi
+if [ "$got" = "1 2 8 9" ]; then echo "ok   stuck-prs"; else echo "FAIL stuck-prs (got: $got)"; fail=1; fi
 exit $fail

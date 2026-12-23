@@ -2,7 +2,7 @@ name: Stuck PRs
 
 # SHARED: the same in every jdbway repo. Edit in jdbway/HomeLab (.github/), then run common/repo-ci/sync.sh.
 
-# Backstop for the review gate in ci.yml: no PR may wait unnoticed for a review
+# Backstop for the review gate in ready.yml: no PR may wait unnoticed for a review
 # that is not coming. Comments once per PR and mentions Jon, so GitHub notifies
 # him. Agents have their own, shorter limit (common/agent/MEMORY.md).
 
@@ -32,7 +32,7 @@ jobs:
           cat stuck.tsv
           failed=0
           while IFS=$'\t' read -r pr why; do
-            gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body "<!-- review-stuck-notice -->@jdbway this PR looks stuck: $why To let it merge, mark it ready and put \`Review: not needed - <reason>\` or \`Review: done - <who, what happened>\` in the PR text in place of any pending line. To keep it open, add the \`hold\` label." < /dev/null \
+            gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body "<!-- review-stuck-notice -->@jdbway this PR looks stuck: $why To make it ready to merge, mark it ready and put \`Review: not needed - <reason>\` or \`Review: done - <who, what happened>\` in the PR text in place of any pending line. To keep it open, add the \`hold\` label." < /dev/null \
               || { echo "::error::could not comment on PR $pr"; failed=1; }
           done < stuck.tsv
           exit $failed

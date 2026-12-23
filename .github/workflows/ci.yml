@@ -2,41 +2,35 @@ name: CI
 
 # SHARED: this file is the same in every jdbway repo. Edit it in jdbway/HomeLab
 # (.github/) and run common/repo-ci/sync.sh; a repo's own checks go in
-# .github/scripts/ci_checks.sh, its deploy step in .github/scripts/deploy.sh.
+# .github/scripts/ci_checks.sh.
 #
-# Gate + auto-merge. Every PR runs the checks; a green PR from this repo is
-# squash-merged automatically, after its checks pass on top of the current
-# main (.github/scripts/fresh_merge.sh). To keep a PR from merging, open it as a draft
-# (or add the `hold` label before pushing -- labels are read when the run
-# starts). It also needs a `Review: done - ...` or `Review: not needed - ...`
-# line in the PR body (.github/scripts/review_gate.sh); the body is read at
-# merge time, so editing it in re-runs the decision. Merged changes deploy via the controller's reconciler
-# (Ansible/gitops_apply.sh): the `deploy` job kicks it immediately from the
-# self-hosted runner (docker/docker-pve3/github-runner), and a 5-minute cron on
-# the controller is the fallback. The job is inert until the repo variable
-# DEPLOY_RUNNER is `true`.
+# Runs the checks once per push to a PR, and on main after a merge. Nothing
+# merges by itself: Jon merges (HomeLab#639). ready.yml says when a PR is ready.
+# Merged HomeLab changes deploy via the controller's reconciler
+# (Ansible/gitops_apply.sh, every 5 minutes).
 
 on:
   pull_request:
-    # ready_for_review / unlabeled: undrafting a PR or removing `hold` must
-    # re-run the gate, or the merge step never gets another chance. edited:
-    # adding the Review line to the body (title/base edits are skipped below).
-    types: [opened, synchronize, reopened, ready_for_review, unlabeled, edited]
+    # Not `edited` or `ready_for_review`: the code is the same, so its result
+    # still stands, and a repeat only makes other PRs wait for the runner.
+    types: [opened, synchronize, reopened]
   push:
     branches: [main, master]
+
+# A newer push to the same PR stops the older run. On main the running one
+# finishes and only the newest waiting one is kept.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
   checks:
-    if: github.event.action != 'edited' || github.event.changes.body != null
-    runs-on: ubuntu-latest
-    outputs:
-      # What these checks ran on: GitHub's merge commit = main (first parent)
-      # + the PR head (second parent).
-      base: ${{ steps.base.outputs.base }}
-      head: ${{ steps.base.outputs.head }}
+    # Repo variable CHECKS_RUNNER=homelab-checks moves this to the self-hosted check
+    # runner (HomeLab#639). Public repos always stay on GitHub's machines.
+    runs-on: ${{ github.event.repository.private && vars.CHECKS_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,113 +40,10 @@ jobs:
         with:
           python-version: "3.13"
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         if: hashFiles('package.json') != ''
         with:
           node-version: "22"
 
       - name: Checks
         run: bash .github/scripts/run_checks.sh
-
-      - name: Tested base
-        id: base
-        if: github.event_name == 'pull_request'
-        run: |
-          base=$(git rev-parse HEAD^1)
-          head=$(git rev-parse HEAD^2)
-          [ "$head" = "${{ github.event.pull_request.head.sha }}" ] || { echo "::error::merge commit is not of this PR's head"; exit 1; }
-          printf 'base=%s\nhead=%s\n' "$base" "$head" >> "$GITHUB_OUTPUT"
-
-  automerge:
-    needs: checks
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      !github.event.pull_request.draft &&
-      !contains(github.event.pull_request.labels.*.name, 'hold')
-    runs-on: ubuntu-latest
-    # One merge at a time, so two PRs cannot both land on a main neither was
-    # tested on. GitHub keeps one waiting run per group and cancels an older
-    # waiting one; that PR then merges on its next push or body edit (fails safe).
-    concurrency:
-      group: automerge
-      cancel-in-progress: false
-    outputs:
-      merged: ${{ steps.merge.outputs.merged }}
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-
-      - uses: actions/setup-node@v6
-        if: hashFiles('package.json') != ''
-        with:
-          node-version: "22"
-
-      - name: Review gate
-        # Version bumps from Dependabot have no reviewer to wait for.
-        if: github.event.pull_request.user.login != 'dependabot[bot]'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          # Body is fetched now, not taken from the event, so a later edit counts.
-          if reason=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json body -q .body | bash .github/scripts/review_gate.sh); then
-            echo "Review gate passed."
-            exit 0
-          fi
-          echo "::warning::Not merging: $reason"
-          printf '### Not merged: review gate\n%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"
-          # One comment per PR, never repeated.
-          if ! gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json comments -q '.comments[].body' | grep -q 'review-gate-notice'; then
-            gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body "<!-- review-gate-notice -->Not auto-merging yet: $reason Edit the PR body to re-run the merge check."
-          fi
-          echo "blocked=1" >> "$GITHUB_ENV"
-
-      - name: Squash-merge onto the current main
-        # main may have moved since the checks ran (another PR merged): then the
-        # PR is merged onto it here and checked again before it lands.
-        id: merge
-        if: env.blocked != '1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          TESTED: ${{ needs.checks.outputs.base }}
-          TESTED_HEAD: ${{ needs.checks.outputs.head }}
-          BASE_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          bash .github/scripts/fresh_merge.sh "$PR" "$TESTED" "$TESTED_HEAD" bash .github/scripts/run_checks.sh && rc=0 || rc=$?
-          if [ "$rc" = 0 ]; then echo "merged=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          [ "$rc" = 3 ] && exit 0  # a newer push: its own run merges it
-          if [ "$rc" = 2 ]; then
-            gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body "@jdbway Not merged: this PR conflicts with the current $BASE_BRANCH. Rebase it on $BASE_BRANCH (or merge $BASE_BRANCH into it) and push; the checks then run on the combined code."
-          fi
-          exit 1
-
-  # Runs after an auto-merge (a GITHUB_TOKEN merge fires no push event, so it
-  # has to ride this run) and on any other push to the default branch. Inert
-  # unless the repo variable DEPLOY_RUNNER is `true` (only HomeLab sets it);
-  # the repo's own .github/scripts/deploy.sh says what deploying means.
-  deploy:
-    needs: [checks, automerge]
-    if: >-
-      always() && vars.DEPLOY_RUNNER == 'true' &&
-      needs.checks.result == 'success' &&
-      ((github.event_name == 'push' && github.ref_name == github.event.repository.default_branch) ||
-       needs.automerge.outputs.merged == 'true')
-    runs-on: [self-hosted, homelab]
-    concurrency: deploy
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          sparse-checkout: .github/scripts
-      - name: Deploy
-        run: bash .github/scripts/deploy.sh

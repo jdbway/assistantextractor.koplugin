@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SHARED (see .github/workflows/ci.yml): edit in jdbway/HomeLab, then run common/repo-ci/sync.sh.
-# Review gate for auto-merge. Reads a PR body on stdin.
+# Review gate (ready.yml). Reads a PR body on stdin.
 # Exit 0 if it has a line `Review: done - <detail>` or `Review: not needed - <reason>`
 # (case-insensitive, CRLF ok) and none that says pending. Otherwise exit 1 and print the reason on stdout.
 set -u
